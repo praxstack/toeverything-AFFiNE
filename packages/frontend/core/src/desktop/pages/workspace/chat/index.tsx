@@ -25,13 +25,13 @@ import {
 import {
   EventSourceService,
   GraphQLService,
+  ServerRealtimeService,
   ServerService,
   SubscriptionService,
 } from '@affine/core/modules/cloud';
 import { WorkspaceDialogService } from '@affine/core/modules/dialogs';
 import { FeatureFlagService } from '@affine/core/modules/feature-flag';
 import { PeekViewService } from '@affine/core/modules/peek-view';
-import { NbstoreService } from '@affine/core/modules/storage';
 import { AppThemeService } from '@affine/core/modules/theme';
 import {
   ViewBody,
@@ -47,7 +47,11 @@ import { RefNodeSlotsProvider } from '@blocksuite/affine/inlines/reference';
 import { BlockStdScope } from '@blocksuite/affine/std';
 import type { Workspace } from '@blocksuite/affine/store';
 import { type Signal, signal } from '@preact/signals-core';
-import { useFramework, useService } from '@toeverything/infra';
+import {
+  type FrameworkProvider,
+  useFramework,
+  useService,
+} from '@toeverything/infra';
 import { nanoid } from 'nanoid';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -56,7 +60,7 @@ import * as styles from './index.css';
 function useAIRequestService() {
   const graphqlService = useService(GraphQLService);
   const eventSourceService = useService(EventSourceService);
-  const nbstoreService = useService(NbstoreService);
+  const serverRealtimeService = useService(ServerRealtimeService);
   const workspace = useService(WorkspaceService).workspace;
 
   return useMemo(
@@ -64,7 +68,7 @@ function useAIRequestService() {
       createAIRequestService(
         graphqlService.gql,
         eventSourceService.eventSource,
-        nbstoreService.realtime,
+        serverRealtimeService,
         async docIds => {
           await Promise.all(
             [workspace.id, 'db$docProperties', ...docIds].map(docId =>
@@ -73,18 +77,23 @@ function useAIRequestService() {
           );
         }
       ),
-    [graphqlService, eventSourceService, nbstoreService, workspace]
+    [graphqlService, eventSourceService, serverRealtimeService, workspace]
   );
 }
 
-function createMockStd(workspace: Workspace) {
+function createMockStd(workspace: Workspace, framework: FrameworkProvider) {
   workspace.meta.initialize();
   // just pick a random doc for now
   const store = workspace.docs.values().next().value?.getStore();
   if (!store) return null;
   const std = new BlockStdScope({
     store,
-    extensions: [...getViewManager().config.init().value.get('page')],
+    extensions: [
+      ...getViewManager()
+        .config.init()
+        .linkPreview(framework)
+        .value.get('page'),
+    ],
   });
   std.render();
   return std;
@@ -92,10 +101,11 @@ function createMockStd(workspace: Workspace) {
 
 function useMockStd() {
   const workspace = useService(WorkspaceService).workspace;
+  const framework = useFramework();
   const std = useMemo(() => {
     if (!workspace) return null;
-    return createMockStd(workspace.docCollection);
-  }, [workspace]);
+    return createMockStd(workspace.docCollection, framework);
+  }, [framework, workspace]);
   return std;
 }
 
